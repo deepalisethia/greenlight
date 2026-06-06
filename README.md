@@ -8,27 +8,41 @@
 
 ## Table of Contents
 
-1. [Quick Start](#quick-start)
-2. [Project Overview](#project-overview)
-3. [Why Greenlight?](#why-greenlight)
-4. [Architecture Overview](#architecture-overview)
-5. [Key Design Decisions](#key-design-decisions)
-6. [AI Integration Strategy](#ai-integration-strategy)
-7. [API Endpoints](#api-endpoints)
-8. [Submission Lifecycle](#submission-lifecycle)
-9. [Duplicate Detection Strategy](#duplicate-detection-strategy)
-10. [Processing Tiers](#processing-tiers)
-11. [Testing Strategy](#testing-strategy)
-12. [Local Development Setup](#local-development-setup)
-13. [Docker Usage](#docker-usage)
-14. [Render Deployment](#render-deployment)
-15. [Example API Workflow](#example-api-workflow)
-16. [Production Readiness Assessment](#production-readiness-assessment)
-17. [Future Enhancements](#future-enhancements)
-18. [Tradeoffs and Production Considerations](#tradeoffs-and-production-considerations)
-19. [Lessons Learned](#lessons-learned)
-20. [How AI Was Used During Development](#how-ai-was-used-during-development)
-21. [Closing Thoughts](#closing-thoughts)
+1. [Live Deployment](#live-deployment)
+2. [Quick Start](#quick-start)
+3. [Project Overview](#project-overview)
+4. [Why Greenlight?](#why-greenlight)
+5. [Architecture Overview](#architecture-overview)
+6. [Key Design Decisions](#key-design-decisions)
+7. [AI Integration Strategy](#ai-integration-strategy)
+8. [API Endpoints](#api-endpoints)
+9. [Submission Lifecycle](#submission-lifecycle)
+10. [Duplicate Detection Strategy](#duplicate-detection-strategy)
+11. [Processing Tiers](#processing-tiers)
+12. [Testing Strategy](#testing-strategy)
+13. [Local Development Setup](#local-development-setup)
+14. [Docker Usage](#docker-usage)
+15. [Render Deployment](#render-deployment)
+16. [Example API Workflow](#example-api-workflow)
+17. [Production Readiness Assessment](#production-readiness-assessment)
+18. [Future Enhancements](#future-enhancements)
+19. [Tradeoffs and Production Considerations](#tradeoffs-and-production-considerations)
+20. [Lessons Learned](#lessons-learned)
+21. [How AI Was Used During Development](#how-ai-was-used-during-development)
+22. [Closing Thoughts](#closing-thoughts)
+
+---
+
+## Live Deployment
+
+Application:
+https://greenlight-265o.onrender.com
+
+Swagger UI:
+https://greenlight-265o.onrender.com/docs
+
+Health Check:
+https://greenlight-265o.onrender.com/health
 
 ---
 
@@ -61,7 +75,7 @@ Each submission is analyzed across dimensions including themes, strengths, risks
 
 **Stack:** Python · FastAPI · SQLAlchemy · SQLite · Pydantic · Anthropic Claude API · Docker · Render · Pytest
 
-## Swagger UI
+### Swagger UI
 
 ![Swagger UI](docs/swagger.png)
 
@@ -655,3 +669,5 @@ AI was treated as a collaborator rather than an authority. Suggestions were eval
 Greenlight was designed as a practical exploration of how AI can assist, rather than replace, creative decision-making.
 
 The project evolved significantly during development, particularly after integrating a live LLM and redesigning the workflow around asynchronous processing. While intentionally scoped as a take-home project, the architecture was built with future extensibility in mind and demonstrates how provider abstraction, structured outputs, and background processing can be combined into a maintainable AI-assisted workflow.
+
+Greenlight evolved from a simple FastAPI prototype into a fully tested, containerized, AI-assisted backend service with a live cloud deployment.
