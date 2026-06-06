@@ -21,13 +21,14 @@
 11. [Testing Strategy](#testing-strategy)
 12. [Local Development Setup](#local-development-setup)
 13. [Docker Usage](#docker-usage)
-14. [Example API Workflow](#example-api-workflow)
-15. [Production Readiness Assessment](#production-readiness-assessment)
-16. [Future Enhancements](#future-enhancements)
-17. [Tradeoffs and Production Considerations](#tradeoffs-and-production-considerations)
-18. [Lessons Learned](#lessons-learned)
-19. [How AI Was Used During Development](#how-ai-was-used-during-development)
-20. [Closing Thoughts](#closing-thoughts)
+14. [Render Deployment](#render-deployment)
+15. [Example API Workflow](#example-api-workflow)
+16. [Production Readiness Assessment](#production-readiness-assessment)
+17. [Future Enhancements](#future-enhancements)
+18. [Tradeoffs and Production Considerations](#tradeoffs-and-production-considerations)
+19. [Lessons Learned](#lessons-learned)
+20. [How AI Was Used During Development](#how-ai-was-used-during-development)
+21. [Closing Thoughts](#closing-thoughts)
 
 ---
 
@@ -58,7 +59,7 @@ Greenlight is an AI-assisted creative intake and review platform that accepts cr
 
 Each submission is analyzed across dimensions including themes, strengths, risks, target audience interpretation, and a concrete greenlight recommendation (`advance`, `needs_review`, `needs_revision`, or `hold`). The API is designed to fit into a broader creative review workflow, not to replace human judgment.
 
-**Stack:** Python · FastAPI · SQLAlchemy · SQLite · Pydantic · Anthropic Claude API · Docker · Pytest
+**Stack:** Python · FastAPI · SQLAlchemy · SQLite · Pydantic · Anthropic Claude API · Docker · Render · Pytest
 
 ## Swagger UI
 
@@ -444,6 +445,34 @@ The API will be available at `http://localhost:8000`.
 
 ---
 
+## Render Deployment
+
+The Dockerfile is configured for Render's Docker-based deployment. Render injects a `$PORT` environment variable at runtime; the `CMD` reads it automatically:
+
+```dockerfile
+CMD sh -c "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"
+```
+
+### Steps
+
+1. Push the repository to GitHub.
+2. In the Render dashboard, create a new **Web Service** and connect the repo.
+3. Set **Environment** to `Docker` — Render will build and run the Dockerfile automatically.
+4. Add the following environment variables in the Render dashboard:
+
+| Variable | Value |
+|---|---|
+| `PROVIDER_MODE` | `claude` (or `mock` to run without an API key) |
+| `ANTHROPIC_API_KEY` | Your Anthropic API key (required when `PROVIDER_MODE=claude`) |
+
+5. Deploy. Render assigns a public URL; the API will be available at `https://<your-service>.onrender.com`.
+   - Docs: `https://<your-service>.onrender.com/docs`
+   - Health check: `https://<your-service>.onrender.com/health`
+
+> **SQLite persistence note:** Render's default filesystem is ephemeral — the SQLite database is lost on each deploy or restart. For durable storage, attach a Render **Persistent Disk**, mount it at `/app/data`, and set `DATABASE_URL=sqlite:///./data/submissions.db`. For production scale, migrate to a Render **PostgreSQL** instance and update `DATABASE_URL` accordingly — no other code changes are required.
+
+---
+
 ## Example API Workflow
 
 This sequence demonstrates the full async submission lifecycle.
@@ -521,6 +550,7 @@ curl -X DELETE http://localhost:8000/submissions/835f6aca-317e-4171-be78-f32d5b7
 | API Design | Complete |
 | Testing | Complete |
 | Dockerization | Complete |
+| Render Deployment | Complete |
 | Claude Integration | Complete |
 | Authentication | Future Work |
 | Distributed Jobs | Future Work |
