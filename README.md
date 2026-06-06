@@ -35,14 +35,15 @@
 
 ## Live Deployment
 
-Application:
-https://greenlight-265o.onrender.com
+This project is a backend API and does not include a frontend application.
 
-Swagger UI:
-https://greenlight-265o.onrender.com/docs
+| Resource | URL |
+|-----------|-----|
+| API Base URL | https://greenlight-265o.onrender.com |
+| Swagger UI | https://greenlight-265o.onrender.com/docs |
+| Health Check | https://greenlight-265o.onrender.com/health |
 
-Health Check:
-https://greenlight-265o.onrender.com/health
+> Note: The root endpoint (`/`) intentionally returns `404 Not Found` because no frontend interface is implemented.
 
 ---
 
