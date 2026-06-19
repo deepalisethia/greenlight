@@ -71,3 +71,44 @@ class SubmissionListItem(BaseModel):
     provider_used: str | None = None
     status: str | None = None
     created_at: datetime | None = None
+
+
+class CharacterCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    franchise: str | None = Field(default=None, max_length=255)
+    description: str | None = None
+    aliases: list[str] = Field(default_factory=list, max_length=20)
+    visual_traits: list[str] = Field(default_factory=list, max_length=20)
+    reference_asset_urls: list[HttpUrl] = Field(
+        default_factory=list,
+        max_length=10
+    )
+
+
+class CharacterResponse(BaseModel):
+    character_id: str
+    name: str
+    franchise: str | None = None
+    description: str | None = None
+    aliases: list[str] = Field(default_factory=list)
+    visual_traits: list[str] = Field(default_factory=list)
+    reference_asset_urls: list[HttpUrl] = Field(default_factory=list)
+    created_at: datetime | None = None
+
+
+class CharacterMatchCreate(BaseModel):
+    submission_id: str
+    character_id: str
+    confidence_score: int | None = Field(
+        default=None,
+        ge=0,
+        le=100
+    )
+    match_reason: str | None = None
+
+
+class CharacterMatchResponse(BaseModel):
+    submission_id: str
+    character_id: str
+    confidence_score: int | None = None
+    match_reason: str | None = None
