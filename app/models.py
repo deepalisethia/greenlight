@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import Column, DateTime, Integer, JSON, String, Text
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, JSON, String, Text
 from sqlalchemy.sql import func
 
 from app.database import Base
@@ -32,5 +32,54 @@ class Submission(Base):
     processing_tier = Column(String(50), nullable=True)
     provider_used = Column(String(100), nullable=True)
     status = Column(String(50), default="queued", nullable=False)
+
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class Character(Base):
+    __tablename__ = "characters"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    character_id = Column(
+        String(36),
+        unique=True,
+        index=True,
+        default=lambda: str(uuid.uuid4()),
+        nullable=False
+    )
+
+    name = Column(String(255), nullable=False, index=True)
+    franchise = Column(String(255), nullable=True)
+    description = Column(Text, nullable=True)
+
+    aliases = Column(JSON, nullable=True)
+    visual_traits = Column(JSON, nullable=True)
+    reference_asset_urls = Column(JSON, nullable=True)
+
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class SubmissionCharacter(Base):
+    __tablename__ = "submission_characters"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    submission_id = Column(
+        String(36),
+        ForeignKey("submissions.submission_id"),
+        nullable=False,
+        index=True
+    )
+
+    character_id = Column(
+        String(36),
+        ForeignKey("characters.character_id"),
+        nullable=False,
+        index=True
+    )
+
+    confidence_score = Column(Integer, nullable=True)
+    match_reason = Column(Text, nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
