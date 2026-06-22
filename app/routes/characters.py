@@ -2,8 +2,8 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.models import Character
-from app.schemas import CharacterCreate
+from app.models import Character, Submission, SubmissionCharacter
+from app.schemas import CharacterCreate, CharacterMatchCreate
 
 router = APIRouter(prefix="/characters", tags=["Characters"])
 
@@ -70,6 +70,105 @@ def list_characters():
             }
             for c in characters
         ]
+
+    finally:
+        db.close()
+
+
+@router.post("/matches")
+def create_character_match(match: CharacterMatchCreate):
+    db: Session = SessionLocal()
+
+    try:
+        submission = db.query(Submission).filter(
+            Submission.submission_id == match.submission_id
+        ).first()
+
+        if not submission:
+            raise HTTPException(
+                status_code=404,
+                detail="Submission not found"
+            )
+
+        character = db.query(Character).filter(
+            Character.character_id == match.character_id
+        ).first()
+
+        if not character:
+            raise HTTPException(
+                status_code=404,
+                detail="Character not found"
+            )
+
+        existing_match = db.query(SubmissionCharacter).filter(
+            SubmissionCharacter.submission_id == match.submission_id,
+            SubmissionCharacter.character_id == match.character_id
+        ).first()
+
+        if existing_match:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": "Character match already exists",
+                    "submission_id": existing_match.submission_id,
+                    "character_id": existing_match.character_id
+                }
+            )
+
+        db_match = SubmissionCharacter(
+            submission_id=match.submission_id,
+            character_id=match.character_id,
+            confidence_score=match.confidence_score,
+            match_reason=match.match_reason
+        )
+
+        db.add(db_match)
+        db.commit()
+        db.refresh(db_match)
+
+        return {
+            "submission_id": db_match.submission_id,
+            "character_id": db_match.character_id,
+            "confidence_score": db_match.confidence_score,
+            "match_reason": db_match.match_reason
+        }
+
+    finally:
+        db.close()
+
+
+@router.get("/{character_id}/submissions")
+def get_character_submissions(character_id: str):
+    db: Session = SessionLocal()
+
+    try:
+        character = db.query(Character).filter(
+            Character.character_id == character_id
+        ).first()
+
+        if not character:
+            raise HTTPException(
+                status_code=404,
+                detail="Character not found"
+            )
+
+        matches = db.query(SubmissionCharacter).filter(
+            SubmissionCharacter.character_id == character_id
+        ).all()
+
+        return {
+            "character_id": character.character_id,
+            "name": character.name,
+            "franchise": character.franchise,
+            "matches": [
+                {
+                    "submission_id": match.submission_id,
+                    "confidence_score": match.confidence_score,
+                    "match_reason": match.match_reason
+                }
+                for match in matches
+            ]
+        }
 
     finally:
         db.close()
