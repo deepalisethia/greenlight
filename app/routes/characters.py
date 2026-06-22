@@ -156,18 +156,31 @@ def get_character_submissions(character_id: str):
             SubmissionCharacter.character_id == character_id
         ).all()
 
+        enriched_matches = []
+
+        for match in matches:
+            submission = db.query(Submission).filter(
+                Submission.submission_id == match.submission_id
+            ).first()
+
+            if submission:
+                enriched_matches.append(
+                    {
+                        "submission_id": submission.submission_id,
+                        "title": submission.title,
+                        "content_type": submission.content_type,
+                        "target_audience": submission.target_audience,
+                        "status": submission.status,
+                        "confidence_score": match.confidence_score,
+                        "match_reason": match.match_reason
+                    }
+                )
+
         return {
             "character_id": character.character_id,
             "name": character.name,
             "franchise": character.franchise,
-            "matches": [
-                {
-                    "submission_id": match.submission_id,
-                    "confidence_score": match.confidence_score,
-                    "match_reason": match.match_reason
-                }
-                for match in matches
-            ]
+            "matches": enriched_matches
         }
 
     finally:
