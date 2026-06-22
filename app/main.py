@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 
 from app.database import Base, engine
-from app.routes import health, submissions
+from app.routes import characters, health, submissions
 
 load_dotenv()
 
@@ -26,3 +26,4 @@ app = FastAPI(
 
 app.include_router(health.router)
 app.include_router(submissions.router)
+app.include_router(characters.router)

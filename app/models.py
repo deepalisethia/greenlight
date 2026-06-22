@@ -6,16 +6,24 @@ from sqlalchemy.sql import func
 from app.database import Base
 
 
+def generate_submission_id():
+    return f"sub_{uuid.uuid4()}"
+
+
+def generate_character_id():
+    return f"char_{uuid.uuid4()}"
+
+
 class Submission(Base):
     __tablename__ = "submissions"
 
     id = Column(Integer, primary_key=True, index=True)
 
     submission_id = Column(
-        String(36),
+        String(50),
         unique=True,
         index=True,
-        default=lambda: str(uuid.uuid4()),
+        default=generate_submission_id,
         nullable=False
     )
 
@@ -42,10 +50,10 @@ class Character(Base):
     id = Column(Integer, primary_key=True, index=True)
 
     character_id = Column(
-        String(36),
+        String(50),
         unique=True,
         index=True,
-        default=lambda: str(uuid.uuid4()),
+        default=generate_character_id,
         nullable=False
     )
 
@@ -66,14 +74,14 @@ class SubmissionCharacter(Base):
     id = Column(Integer, primary_key=True, index=True)
 
     submission_id = Column(
-        String(36),
+        String(50),
         ForeignKey("submissions.submission_id"),
         nullable=False,
         index=True
     )
 
     character_id = Column(
-        String(36),
+        String(50),
         ForeignKey("characters.character_id"),
         nullable=False,
         index=True
