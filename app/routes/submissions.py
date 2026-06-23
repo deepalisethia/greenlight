@@ -5,7 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal, get_db
-from app.models import Submission
+from app.models import Character, Submission, SubmissionCharacter
 from app.schemas import (
     SubmissionAcceptedResponse,
     SubmissionCreate,
@@ -160,6 +160,62 @@ def delete_submission(
 
     logger.info("Submission deleted: submission_id=%s", submission_id)
     return Response(status_code=204)
+
+
+@router.get("/{submission_id}/characters")
+def get_submission_characters(
+    submission_id: str,
+    db: Session = Depends(get_db)
+):
+    logger.info(
+        "Retrieving characters for submission: submission_id=%s",
+        submission_id
+    )
+
+    submission = (
+        db.query(Submission)
+        .filter(Submission.submission_id == submission_id)
+        .first()
+    )
+
+    if not submission:
+        raise HTTPException(
+            status_code=404,
+            detail="Submission not found"
+        )
+
+    matches = (
+        db.query(SubmissionCharacter)
+        .filter(SubmissionCharacter.submission_id == submission_id)
+        .all()
+    )
+
+    enriched_matches = []
+
+    for match in matches:
+        character = (
+            db.query(Character)
+            .filter(Character.character_id == match.character_id)
+            .first()
+        )
+
+        if character:
+            enriched_matches.append(
+                {
+                    "character_id": character.character_id,
+                    "name": character.name,
+                    "franchise": character.franchise,
+                    "confidence_score": match.confidence_score,
+                    "match_reason": match.match_reason
+                }
+            )
+
+    return {
+        "submission_id": submission.submission_id,
+        "title": submission.title,
+        "content_type": submission.content_type,
+        "characters": enriched_matches
+    }
 
 
 @router.get("/{submission_id}", response_model=SubmissionResponse)
