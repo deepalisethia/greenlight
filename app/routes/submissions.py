@@ -13,6 +13,7 @@ from app.schemas import (
     SubmissionResponse,
 )
 from app.services.analysis_service import analyze_submission
+from app.services.character_matching_service import RuleBasedCharacterMatcher
 
 router = APIRouter(prefix="/submissions", tags=["submissions"])
 
@@ -26,8 +27,10 @@ def build_content_hash(title: str, content: str) -> str:
 
 def run_analysis(submission_id: str, submission_data: dict) -> None:
     db = SessionLocal()
+
     try:
         analysis, tier, provider = analyze_submission(submission_data)
+
         db.query(Submission).filter(
             Submission.submission_id == submission_id
         ).update({
@@ -36,17 +39,45 @@ def run_analysis(submission_id: str, submission_data: dict) -> None:
             "provider_used": provider,
             "status": "completed",
         })
+
         db.commit()
+
         logger.info(
             "Analysis completed: submission_id=%s tier=%s provider=%s",
-            submission_id, tier, provider,
+            submission_id,
+            tier,
+            provider,
         )
+
+        submission = (
+            db.query(Submission)
+            .filter(Submission.submission_id == submission_id)
+            .first()
+        )
+
+        if submission:
+            matcher = RuleBasedCharacterMatcher()
+            matches = matcher.match_submission(db, submission)
+
+            logger.info(
+                "Character auto-matching completed: submission_id=%s matches=%d",
+                submission_id,
+                len(matches),
+            )
+
     except Exception as exc:
-        logger.error("Analysis failed: submission_id=%s error=%s", submission_id, exc)
+        logger.error(
+            "Analysis failed: submission_id=%s error=%s",
+            submission_id,
+            exc
+        )
+
         db.query(Submission).filter(
             Submission.submission_id == submission_id
         ).update({"status": "failed"})
+
         db.commit()
+
     finally:
         db.close()
 
@@ -132,7 +163,7 @@ def list_submissions(
             "processing_tier": submission.processing_tier,
             "provider_used": submission.provider_used,
             "status": submission.status,
-            "created_at": submission.created_at
+            "created_at": submission.created_at,
         }
         for submission in submissions
     ]
@@ -206,7 +237,7 @@ def get_submission_characters(
                     "name": character.name,
                     "franchise": character.franchise,
                     "confidence_score": match.confidence_score,
-                    "match_reason": match.match_reason
+                    "match_reason": match.match_reason,
                 }
             )
 
@@ -214,7 +245,7 @@ def get_submission_characters(
         "submission_id": submission.submission_id,
         "title": submission.title,
         "content_type": submission.content_type,
-        "characters": enriched_matches
+        "characters": enriched_matches,
     }
 
 
@@ -256,5 +287,5 @@ def get_submission(
         "processing_tier": submission.processing_tier,
         "provider_used": submission.provider_used,
         "status": submission.status,
-        "created_at": submission.created_at
+        "created_at": submission.created_at,
     }
