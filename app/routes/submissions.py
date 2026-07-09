@@ -13,6 +13,7 @@ from app.schemas import (
     SubmissionResponse,
 )
 from app.services.analysis_service import analyze_submission
+from app.services.embedding_service import generate_embedding
 from app.services.character_matching_service import ClaudeGuidedCharacterMatcher
 
 router = APIRouter(prefix="/submissions", tags=["submissions"])
@@ -123,6 +124,10 @@ def create_submission(
         content_hash=content_hash,
         status="processing",
     )
+
+    embedding_result = generate_embedding(db_submission.content)
+    db_submission.embedding_json = embedding_result["embedding"]
+    db_submission.embedding_model = embedding_result["model"]
 
     db.add(db_submission)
     db.commit()
