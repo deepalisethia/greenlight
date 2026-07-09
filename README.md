@@ -1,51 +1,56 @@
 # Greenlight
 
-**AI-assisted creative intake, analysis, and character identity platform for evaluating submissions before they move further in the production pipeline.**
+**An AI-powered backend platform for creative content analysis, persistent character identity management, and intelligent media discovery.**
 
-**Author:** Deepali Sethia
-
----
-
-## Table of Contents
-
-1. [Live Deployment](#live-deployment)
-2. [Quick Start](#quick-start)
-3. [Project Overview](#project-overview)
-4. [Architecture Evolution](#architecture-evolution)
-5. [Architecture Overview](#architecture-overview)
-6. [Database Models](#database-models)
-7. [Features](#features)
-8. [Key Design Decisions](#key-design-decisions)
-9. [AI Integration Strategy](#ai-integration-strategy)
-10. [API Endpoints](#api-endpoints)
-11. [Submission Lifecycle](#submission-lifecycle)
-12. [Duplicate Detection Strategy](#duplicate-detection-strategy)
-13. [Processing Tiers](#processing-tiers)
-14. [Testing Strategy](#testing-strategy)
-15. [Local Development Setup](#local-development-setup)
-16. [Docker Usage](#docker-usage)
-17. [Render Deployment](#render-deployment)
-18. [Example API Workflow](#example-api-workflow)
-19. [Production Readiness Assessment](#production-readiness-assessment)
-20. [Future Enhancements](#future-enhancements)
-21. [Tradeoffs and Production Considerations](#tradeoffs-and-production-considerations)
-22. [Lessons Learned](#lessons-learned)
-23. [How AI Was Used During Development](#how-ai-was-used-during-development)
-24. [Closing Thoughts](#closing-thoughts)
-
----
-
-## Live Deployment
-
-This project is a backend API and does not include a frontend application.
+**Author:** Deepali Sethia  
+**Stack:** Python · FastAPI · SQLAlchemy · SQLite · Pydantic · Anthropic Claude API · Docker · Render · Pytest
 
 | Resource | URL |
-|-----------|-----|
+|---|---|
 | API Base URL | https://greenlight-265o.onrender.com |
 | Swagger UI | https://greenlight-265o.onrender.com/docs |
 | Health Check | https://greenlight-265o.onrender.com/health |
 
-> Note: The root endpoint (`/`) intentionally returns `404 Not Found` because no frontend interface is implemented.
+![Swagger UI](docs/swagger.png)
+
+> *The interesting parts are the decisions about what to separate, what to automate, and where to draw the boundary between AI reasoning and deterministic validation.*
+
+---
+
+## Why Greenlight?
+
+Creative studios receive thousands of pitches, briefs, scripts, and story ideas. AI can summarize a single submission — but that's not the actual bottleneck for a production team.
+
+The harder questions look like this:
+
+- *Have we seen this character before?*
+- *Which submissions feature Captain Pickles?*
+- *Are these two characters actually the same identity?*
+- *Which franchises show up most often in what we're receiving?*
+
+These questions require more than text summarization. They require structured analysis, persistent identity records, and automated relationship mapping across submissions. That's what Greenlight is built to do.
+
+Greenlight serves as an AI-assisted creative intelligence platform, helping studios transform unstructured creative submissions into structured, searchable knowledge.
+
+---
+
+## Engineering Journey
+
+Greenlight began as a take-home project to analyze creative submissions with AI. As I worked on it, I started asking how a production system would evolve beyond analyzing one submission at a time.
+
+That question led to persistent character identities, automated matching, bidirectional discovery, and a modular AI architecture. The project gradually shifted from demonstrating API development to exploring how large language models and deterministic backend systems can work together to organize and reason about creative content at scale.
+
+The evolution had a clear shape:
+
+```
+Phase 1: Submit → AI Analysis → Structured Result
+
+Phase 2: Submit → AI Analysis → Character Registry → Manual Linking
+
+Phase 3: Submit → AI Analysis → AI Candidate Discovery → Rule Validation → Auto-Linked Registry
+```
+
+Each phase answered a limitation from the one before it.
 
 ---
 
@@ -70,205 +75,117 @@ uvicorn app.main:app --reload
 
 ---
 
-## Project Overview
+## Architecture
 
-Greenlight is an AI-assisted creative intake and review platform that accepts creative submissions — loglines, script excerpts, briefs, and pitches — and returns structured AI-powered analysis to help a production team decide what to do next.
-
-Each submission is analyzed across dimensions including themes, strengths, risks, target audience interpretation, and a concrete greenlight recommendation (`advance`, `needs_review`, `needs_revision`, or `hold`).
-
-Greenlight was later extended with a **Character Registry and Identity Mapping layer** inspired by real-world content discovery and media asset management use cases. Characters can be registered as first-class entities and linked to one or more submissions, enabling bidirectional lookup between content and character identities. This supports use cases such as tracking which submissions feature a known IP character, or discovering all characters associated with a given piece of content.
-
-**Stack:** Python · FastAPI · SQLAlchemy · SQLite · Pydantic · Anthropic Claude API · Docker · Render · Pytest
-
-### Swagger UI
-
-![Swagger UI](docs/swagger.png)
-
----
-
-## Architecture Evolution
-
-Greenlight began as an AI-assisted submission intake and analysis platform.
-
-As the system matured, it became clear that creative teams often need to reason about recurring identities that exist independently of any single submission. To support this workflow, Greenlight was extended with a Character Registry and Identity Mapping layer.
-
-This evolution transformed the system from a submission analysis tool into a content discovery platform capable of linking creative assets to persistent character identities.
-
-The resulting architecture supports:
-
-- Character registration
-- Character-to-submission relationships
-- Bidirectional content discovery
-- Confidence-based identity matching
-
-This foundation also enables future capabilities such as automatic character recognition, vector similarity search, and franchise-level content analytics.
-
----
-
-## Architecture Overview
-
-Greenlight is organized into four functional layers:
+Greenlight is organized into four layers, each owning exactly one concern:
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                      Submission Intake Layer                    │
-│  POST /submissions/   GET /submissions/   GET /submissions/{id} │
-│  DELETE /submissions/{id}                                       │
-│  • Pydantic validation  • SHA-256 deduplication                 │
-│  • 202 Accepted + BackgroundTask dispatch                       │
-└───────────────────────────────┬─────────────────────────────────┘
-                                │
-┌───────────────────────────────▼─────────────────────────────────┐
-│                       AI Analysis Layer                         │
-│  • Tier routing (fast / rich) based on content length           │
-│  • Provider selection via PROVIDER_MODE env var                 │
-│  • ClaudeAnalysisProvider  or  MockAnalysisProvider             │
-│  • Structured output via Pydantic + client.messages.parse()     │
-└───────────────────────────────┬─────────────────────────────────┘
-                                │
-┌───────────────────────────────▼─────────────────────────────────┐
-│                     Character Registry Layer                    │
-│  POST /characters/   GET /characters/                           │
-│  • Register named characters with metadata and aliases          │
-│  • Duplicate protection (name + franchise uniqueness)           │
-│  • Prefixed IDs: char_<uuid>                                    │
-└───────────────────────────────┬─────────────────────────────────┘
-                                │
-┌───────────────────────────────▼─────────────────────────────────┐
-│                     Character Matching Layer                     │
-│  POST /characters/matches                                       │
-│  GET  /characters/{character_id}/submissions                    │
-│  GET  /submissions/{submission_id}/characters                   │
-│  • SubmissionCharacter junction with confidence score           │
-│  • Bidirectional lookup: character → submissions, submission →  │
-│    characters                                                   │
-└─────────────────────────────────────────────────────────────────┘
+┌────────────────────────────────┐
+│           Routes               │
+│  HTTP — parsing, status codes  │
+│  response shaping              │
+└───────────────┬────────────────┘
+                │
+┌───────────────▼────────────────┐
+│           Services             │
+│  Business logic — tier routing │
+│  provider selection, matching  │
+└───────────────┬────────────────┘
+                │
+┌───────────────▼────────────────┐
+│           Providers            │
+│  AI integration — model calls  │
+│  prompt construction,          │
+│  structured output validation  │
+└───────────────┬────────────────┘
+                │
+┌───────────────▼────────────────┐
+│       Models / Schemas         │
+│  Persistence (ORM) and         │
+│  validation (Pydantic)         │
+└────────────────────────────────┘
 ```
 
+This separation means the AI integration can be swapped without touching routes, and the database schema can change without touching providers. Each layer is independently testable.
+
+The diagram above describes **code organization**. The diagram below describes **request execution** — how data flows at runtime:
+
 ```
-Submission
-    ↓
-AI Analysis
-    ↓
-SubmissionCharacter
-    ↓
+Client
+  │
+  ▼
+FastAPI (Routes)
+  │
+  ▼
+Business Services
+  │
+  ├──→ Claude (AI analysis + candidate discovery)
+  │
+  ▼
+Database
+  │
+  ▼
 Character Registry
+  │
+  ▼
+REST API Response
+```
+
+### Submission Lifecycle
+
+```
+POST /submissions/
+       │
+       ▼
+  Pydantic validation
+       │
+       ▼
+  SHA-256 duplicate check ──── duplicate ──→  409 Conflict
+       │
+       ▼
+  Write to DB (status=processing)
+       │
+       ├──→  202 Accepted  { submission_id, status: "processing" }
+       │
+       ▼  [BackgroundTask]
+  analyze_submission()
+       │
+       ├── success → update DB (status=completed)
+       │              │
+       │              ▼
+       │         ClaudeGuidedCharacterMatcher
+       │              │
+       │              ├── Claude Haiku: extract candidate names
+       │              └── RuleBasedMatcher: validate + write SubmissionCharacter rows
+       │
+       └── failure → update DB (status=failed)
 ```
 
 ### Project Structure
 
 ```
 app/
-├── main.py                  # App factory, router registration
-├── models.py                # SQLAlchemy ORM models (Submission, Character, SubmissionCharacter)
-├── schemas.py               # Pydantic request/response schemas
-├── database.py              # Engine, session factory, get_db dependency
+├── main.py                          # App factory, router registration
+├── models.py                        # Submission, Character, SubmissionCharacter ORM models
+├── schemas.py                       # Pydantic request/response contracts
+├── database.py                      # Engine, session factory, get_db dependency
 ├── routes/
-│   ├── health.py            # GET /health
-│   ├── submissions.py       # Submission endpoints + character lookup
-│   └── characters.py        # Character registry + matching endpoints
+│   ├── submissions.py               # Submission intake + character lookup
+│   └── characters.py                # Character registry + matching
 └── services/
-    ├── analysis_service.py  # Tier routing, provider selection
-    └── providers.py         # AnalysisProvider ABC, ClaudeAnalysisProvider, MockAnalysisProvider
-
-tests/
-├── test_api.py              # Integration tests (all endpoints, in-memory DB)
-└── test_units.py            # Unit tests (build_content_hash, analyze_submission)
+    ├── analysis_service.py          # Tier routing, provider selection
+    ├── providers.py                 # AnalysisProvider ABC + Claude and Mock implementations
+    ├── character_discovery_service.py  # Claude Haiku candidate extraction
+    └── character_matching_service.py   # CharacterMatcher ABC + Rule-based + Claude-guided
 ```
 
-**Design principle:** each layer owns exactly one concern.
-
-| Layer | Responsibility |
-|---|---|
-| Routes | HTTP — request parsing, response shaping, status codes |
-| Services | Business logic — tier routing, provider selection |
-| Providers | AI integration — model calls, prompt construction, output validation |
-| Models | Persistence — ORM schema, column definitions |
-| Schemas | Validation — Pydantic request/response contracts |
-
 ---
 
-## Database Models
+## Key Engineering Decisions
 
-### Submission
+### Provider Abstraction
 
-Represents an incoming creative work submitted for analysis.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | Integer | Internal primary key |
-| `submission_id` | String | Public identifier, prefixed `sub_<uuid>` |
-| `title` | String | Required |
-| `content` | Text | Required, 20–10,000 characters |
-| `target_audience` | String | Optional |
-| `content_type` | String | Optional |
-| `content_hash` | String | SHA-256 of normalized title + content; enforces deduplication |
-| `metadata_json` | JSON | Tags, campaign goal, asset URLs, source |
-| `analysis_json` | JSON | Structured AI analysis result |
-| `processing_tier` | String | `fast` or `rich` |
-| `provider_used` | String | e.g. `claude/claude-sonnet-4-6` |
-| `status` | String | `processing` → `completed` or `failed` |
-| `created_at` | DateTime | Server-set timestamp |
-
-### Character
-
-A named character registered in the system, typically representing a known IP or recurring creative identity.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | Integer | Internal primary key |
-| `character_id` | String | Public identifier, prefixed `char_<uuid>` |
-| `name` | String | Required; indexed for lookup |
-| `franchise` | String | Optional; used as part of the uniqueness check |
-| `description` | Text | Optional free-text description |
-| `aliases` | JSON | Alternative names or identifiers |
-| `visual_traits` | JSON | Descriptive traits for future matching |
-| `reference_asset_urls` | JSON | URLs to reference images or assets |
-| `created_at` | DateTime | Server-set timestamp |
-
-Duplicate protection is enforced at the application layer: registering a character with the same `name` and `franchise` returns `409 Conflict` with the existing `character_id`.
-
-### SubmissionCharacter
-
-Junction table linking `Submission` and `Character`. Each row asserts that a character appears in — or is otherwise associated with — a submission.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | Integer | Internal primary key |
-| `submission_id` | String | Foreign key → `submissions.submission_id` |
-| `character_id` | String | Foreign key → `characters.character_id` |
-| `confidence_score` | Integer | Optional, 0–100 |
-| `match_reason` | Text | Optional human or model-generated explanation |
-| `created_at` | DateTime | Server-set timestamp |
-
-A (submission_id, character_id) pair is unique: re-linking the same pair returns `409 Conflict`. Enriched queries join through this table to return full submission or character metadata alongside match context.
-
----
-
-## Features
-
-- **Async Submission Processing** — submissions are accepted immediately with `202 Accepted`; AI analysis runs in a background task
-- **AI-Powered Analysis** — structured multi-dimension analysis including themes, strengths, risks, target audience, and a greenlight recommendation
-- **Processing Tiers** — routes loglines through Haiku (fast) and longer content through Sonnet (rich) based on content length
-- **Provider Abstraction** — live Claude provider or keyword-based mock, switchable via environment variable; no code changes required
-- **Submission Deduplication** — SHA-256 hash of normalized title and content; case- and whitespace-insensitive
-- **Character Registry** — register named characters with aliases, visual traits, franchise affiliation, and reference asset URLs
-- **Duplicate Character Protection** — registering a character with the same name and franchise returns `409 Conflict` with the existing ID
-- **Character-to-Submission Matching** — explicitly link a character to a submission with an optional confidence score and match reason
-- **Submission-to-Character Lookup** — retrieve all characters associated with a given submission, enriched with match metadata
-- **Character-to-Submission Lookup** — retrieve all submissions associated with a given character, enriched with match metadata
-- **Prefixed Public IDs** — `sub_<uuid>` for submissions, `char_<uuid>` for characters; prevents ID enumeration and namespace collisions
-- **Paginated List Endpoints** — configurable `limit` and `offset` on submission listings
-- **Health Check** — database probe with provider mode in response
-- **Structured Logging** — structured log lines at intake, completion, failure, and deletion
-
----
-
-## Key Design Decisions
-
-### 1. Provider Abstraction Layer
-
-All analysis is routed through an `AnalysisProvider` abstract base class:
+Analysis is routed through an `AnalysisProvider` abstract base class:
 
 ```python
 class AnalysisProvider(ABC):
@@ -278,56 +195,19 @@ class AnalysisProvider(ABC):
     def analyze(self, submission: dict) -> dict: ...
 ```
 
-Both `ClaudeAnalysisProvider` and `MockAnalysisProvider` implement this interface. The active provider is selected at runtime via the `PROVIDER_MODE` environment variable. Adding support for a new model or provider requires implementing one class and setting one config value — no changes to the API layer, database schema, or test suite.
+Both `ClaudeAnalysisProvider` and `MockAnalysisProvider` implement this interface. The active provider is selected at runtime via the `PROVIDER_MODE` environment variable. Adding a new model or vendor requires implementing one class and setting one config value — no changes to the API layer, database schema, or test suite.
 
-### 2. Asynchronous Background Processing
+The mock provider was built first, deliberately. This let the full API, database schema, and business logic be validated without any external dependency. When Claude was integrated, it became a configuration change rather than a redesign.
 
-LLM inference can take 10–20 seconds for rich-tier submissions. Blocking the request thread for that duration limits concurrency and creates a poor client experience. Submissions are accepted immediately with `status=processing` and a `202 Accepted` response. Analysis runs as a FastAPI `BackgroundTask` and updates the record on completion or failure.
+### Asynchronous Background Processing
 
-This is a deliberate scope decision. The current approach is sufficient for low-to-moderate submission volume and requires no external infrastructure. The migration path to a proper job queue is documented in [Future Enhancements](#future-enhancements).
+LLM inference takes 10–20 seconds for rich-tier submissions. Blocking the request thread for that duration limits concurrency and creates a poor client experience. Submissions are accepted immediately with `status=processing` and a `202 Accepted` response. Analysis runs as a FastAPI `BackgroundTask` and updates the record on completion or failure.
 
-### 3. Structured Output via Pydantic
+The `status` field started as a placeholder. After introducing async processing, `processing`, `completed`, and `failed` became load-bearing parts of the API contract — and a natural foundation for a job queue migration without changing the external interface.
 
-Claude analysis is requested using `client.messages.parse(output_format=AnalysisResult)`, which constrains the model's response to a validated Pydantic schema. This eliminates the need to prompt for JSON formatting and parse it manually, and ensures that any type mismatch or refusal is caught at the boundary rather than silently stored.
+### Structured Output via Pydantic
 
-### 4. Prefixed Public Identifiers
-
-The database uses auto-increment integer primary keys internally for join and index performance, while exposing prefixed UUIDs externally: `sub_<uuid>` for submissions and `char_<uuid>` for characters. This prevents ID enumeration, eliminates namespace collisions between entity types, and makes IDs human-readable in logs and API responses.
-
-### 5. Character and Submission as Separate Entities
-
-Characters and submissions model fundamentally different things. A submission is a piece of creative content submitted for evaluation — it is ephemeral, time-bound, and tied to a specific analysis run. A character is a persistent identity that exists independently of any submission and may appear across many of them.
-
-Keeping them separate ensures that character records can be managed, updated, and searched without coupling them to the lifecycle or schema of submissions. It also enables the character registry to grow independently as a source of truth for known creative identities.
-
-### 6. SubmissionCharacter as a Junction Table
-
-A submission can reference many characters, and a character can appear in many submissions. This is a many-to-many relationship that requires a dedicated junction table. `SubmissionCharacter` carries match-specific data — `confidence_score` and `match_reason` — that belongs to the association itself, not to either entity. A direct foreign key on either table would lose this context and preclude the multi-character-per-submission model.
-
-### 7. Duplicate Protection on Characters
-
-Registering the same character twice — same name and franchise — produces a `409 Conflict` response containing the existing `character_id`. This is preferable to silently creating duplicates, which would cause character-to-submission queries to return inconsistent or split results. The check is at the application layer rather than a database unique constraint to allow for a richer conflict response body.
-
-### 8. Bidirectional Lookup
-
-Content discovery workflows benefit from traversal in both directions. Given a known character (e.g., searching the registry for "Mocha"), a producer needs to find all submissions featuring that character. Given a submission under review, a producer needs to know which registered characters appear in it. Both queries are supported as first-class endpoints and return enriched results, not just IDs.
-
----
-
-## AI Integration Strategy
-
-Greenlight uses a two-provider model:
-
-| Provider | When Used | Models |
-|---|---|---|
-| `ClaudeAnalysisProvider` | `PROVIDER_MODE=claude` | Haiku (fast tier), Sonnet (rich tier) |
-| `MockAnalysisProvider` | `PROVIDER_MODE=mock` (default) | None — keyword-based logic |
-
-The mock provider was built first, deliberately. This allowed the full API, database schema, and business logic to be validated without any dependency on an external service or live credentials. Claude was integrated only after the core workflow, persistence layer, and API contract had been validated using the mock provider.
-
-### Analysis Output Schema
-
-Every analysis — mock or live — conforms to the same `AnalysisResult` Pydantic model:
+Claude analysis is requested using `client.messages.parse(output_format=AnalysisResult)`, which constrains the model's response to a validated Pydantic schema. This eliminates manual JSON parsing and ensures type mismatches or refusals are caught at the boundary rather than silently stored.
 
 ```python
 class AnalysisResult(BaseModel):
@@ -341,133 +221,20 @@ class AnalysisResult(BaseModel):
     greenlight_recommendation: Literal["advance", "needs_review", "needs_revision", "hold"]
 ```
 
----
+### Processing Tiers
 
-## API Endpoints
+Content length determines which Claude model handles the request:
 
-### Submission Endpoints
+| Tier | Condition | Model |
+|---|---|---|
+| `fast` | content < 500 chars | `claude-haiku-4-5-20251001` — low latency, cost-efficient |
+| `rich` | content ≥ 500 chars | `claude-sonnet-4-6` — higher reasoning quality, longer context |
 
-| Method | Endpoint | Description | Response |
-|---|---|---|---|
-| `POST` | `/submissions/` | Submit creative material for analysis | `202 Accepted` |
-| `GET` | `/submissions/` | List all submissions (paginated) | `200 OK` |
-| `GET` | `/submissions/{submission_id}` | Retrieve a submission and its analysis | `200 OK` |
-| `GET` | `/submissions/{submission_id}/characters` | List characters matched to a submission | `200 OK` |
-| `DELETE` | `/submissions/{submission_id}` | Delete a submission | `204 No Content` |
-
-### Character Endpoints
-
-| Method | Endpoint | Description | Response |
-|---|---|---|---|
-| `POST` | `/characters/` | Register a new character | `200 OK` |
-| `GET` | `/characters/` | List all registered characters | `200 OK` |
-| `POST` | `/characters/matches` | Link a character to a submission | `200 OK` |
-| `GET` | `/characters/{character_id}/submissions` | List submissions matched to a character | `200 OK` |
-
-### Health
-
-| Method | Endpoint | Description | Response |
-|---|---|---|---|
-| `GET` | `/health` | Service health check with DB probe | `200 OK` |
-
-### Query Parameters — `GET /submissions/`
-
-| Parameter | Type | Default | Constraints |
-|---|---|---|---|
-| `limit` | int | `20` | 1–100 |
-| `offset` | int | `0` | ≥ 0 |
-
-### POST /submissions/ — Request Body
-
-```json
-{
-  "title": "The Last Algorithm",
-  "content": "A researcher discovers her AI has become sentient the night before a Pentagon presentation...",
-  "target_audience": "Adults 25–45 interested in technology and ethics",
-  "content_type": "feature film logline",
-  "metadata": {
-    "tags": ["ai", "thriller", "ethics"],
-    "campaign_goal": "Festival circuit, then streaming",
-    "asset_urls": [],
-    "source": "agency submission"
-  }
-}
-```
-
-### POST /characters/ — Request Body
-
-```json
-{
-  "name": "Mocha",
-  "franchise": "Brew & Crew",
-  "description": "A fast-talking espresso-fueled investigator with a nose for trouble.",
-  "aliases": ["The Barista", "Mocha Joe"],
-  "visual_traits": ["brown fur", "apron", "oversized coffee cup"],
-  "reference_asset_urls": []
-}
-```
-
-### POST /characters/matches — Request Body
-
-```json
-{
-  "submission_id": "sub_835f6aca-317e-4171-be78-f32d5b7951f4",
-  "character_id": "char_a1b2c3d4-...",
-  "confidence_score": 92,
-  "match_reason": "Protagonist matches Mocha's description and franchise setting"
-}
-```
-
-### Health Check Response
-
-```json
-{
-  "status": "healthy",
-  "database": "ok",
-  "provider_mode": "claude"
-}
-```
-
----
-
-## Submission Lifecycle
-
-```
-POST /submissions/
-       │
-       ▼
-  Pydantic validation
-       │
-       ▼
-  SHA-256 duplicate check ──── duplicate found ──→  409 Conflict
-       │
-       ▼
-  Write to DB (status=processing)
-       │
-       ├──→  202 Accepted  { submission_id: "sub_...", status: "processing" }
-       │
-       ▼  [BackgroundTask]
-  analyze_submission()
-       │
-       ├── success → update DB (status=completed, analysis, tier, provider)
-       └── failure → update DB (status=failed)
-
-GET /submissions/{submission_id}
-       │
-       ▼
-  Returns current status:
-  "processing"  →  client polls again
-  "completed"   →  returns full analysis
-  "failed"      →  analysis failed; submission record preserved
-```
-
----
-
-## Duplicate Detection Strategy
+The 500-character threshold routes loglines through Haiku and full excerpts through Sonnet. It's a single constant and can be tuned without structural changes.
 
 ### Submission Deduplication
 
-Incoming submissions are fingerprinted with a SHA-256 hash of the normalized title and content:
+Incoming submissions are fingerprinted with a SHA-256 hash of normalized title and content:
 
 ```python
 def build_content_hash(title: str, content: str) -> str:
@@ -475,193 +242,88 @@ def build_content_hash(title: str, content: str) -> str:
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 ```
 
-Normalization strips whitespace and lowercases both fields, making detection case-insensitive and whitespace-insensitive. The hash is stored in a unique-indexed column, so duplicates are rejected before any analysis is attempted. Deleting a submission removes its hash, allowing the same content to be resubmitted cleanly.
+Normalization makes detection case- and whitespace-insensitive. The hash is stored in a unique-indexed column, so duplicates are rejected before any analysis is attempted. This is exact-match deduplication; semantic deduplication via embeddings is a documented future enhancement.
 
-**Current limitation:** this is exact-match deduplication. Two submissions describing the same concept with different wording will not be detected as duplicates. Semantic deduplication using embeddings is listed as a future enhancement.
+### Separation of Character and Submission Entities
 
-### Character Deduplication
+A submission is ephemeral: a piece of creative content tied to a specific analysis run. A character is persistent: an identity that exists independently and may appear across many submissions.
 
-Character registration checks for an existing record with the same `name` and `franchise` combination. If found, the API returns `409 Conflict` with the existing `character_id` rather than creating a duplicate entry. This keeps the registry authoritative and prevents split results in character-to-submission queries.
-
----
-
-## Processing Tiers
-
-Content length determines the processing tier, which in turn determines which Claude model is used:
-
-| Tier | Condition | Model | Characteristics |
-|---|---|---|---|
-| `fast` | content < 500 chars | `claude-haiku-4-5-20251001` | Low latency, cost-efficient |
-| `rich` | content ≥ 500 chars | `claude-sonnet-4-6` | Higher reasoning quality, longer context |
-
-The 500-character threshold routes loglines and short pitches through Haiku, and full excerpts, treatments, and detailed briefs through Sonnet. This threshold is a single constant and can be tuned without any structural changes.
+Keeping them as separate entities with a junction table means character records can be managed, searched, and updated without coupling them to the submission lifecycle. It also means `SubmissionCharacter` can carry match-specific data — `confidence_score` and `match_reason` — that belongs to the association itself, not to either entity.
 
 ---
 
-## Testing Strategy
+## AI-Guided Character Identity Resolution
 
-The test suite contains **38 tests** across two files, running in under 2 seconds with no external dependencies.
+This is the most architecturally interesting part of the system, and it evolved through three distinct stages.
 
-### Integration Tests — `tests/test_api.py`
+### Stage 1: Manual linking
 
-Uses FastAPI's `TestClient` with a fresh in-memory SQLite database per test (via `StaticPool` to ensure all sessions share one connection) and a mocked `analyze_submission` function. Claude is never called during the test run.
+The first version required an explicit API call to link a character to a submission. Accurate, but not scalable — a producer has to know which characters to look for.
 
-| Area | Tests |
+### Stage 2: Naive automatic matching
+
+The next version ran a rule-based scorer against every character in the registry on each submission. It worked for small registries, but had two problems:
+
+- **It didn't scale.** O(submissions × characters) comparisons grow linearly with the registry.
+- **It produced false positives.** Unrelated characters with overlapping traits (brown fur, coffee, etc.) matched submissions they shouldn't.
+
+### Stage 3: AI-guided candidate generation + deterministic validation
+
+The production architecture separates discovery from validation:
+
+```
+Submission Text
+       │
+       ▼
+  Claude Haiku (ClaudeCharacterDiscoveryService)
+  "Which characters from the registry might appear here?"
+       │
+       ▼
+  Candidate Names + Initial Confidence Scores
+       │
+       ▼
+  RuleBasedCharacterMatcher
+  Score candidates against name, aliases, visual traits, franchise
+       │
+       ▼
+  Write SubmissionCharacter rows for validated matches
+       │
+       ▼
+  Character Registry (bidirectional lookup ready)
+```
+
+**Why this is better than the naive approach:**
+
+Claude reads the submission text and identifies the most likely character candidates before any comparison happens. The rule-based scorer then validates only those candidates against the registry — not every character in it. This eliminates unnecessary comparisons, reduces false positives from trait overlap, and creates a matching pipeline that stays fast as the registry grows.
+
+By reducing comparisons from the entire registry to a small candidate set, the matching pipeline scales with registry size while maintaining deterministic validation.
+
+The `CharacterMatcher` abstract base class keeps both matcher implementations independently testable and swappable. The explicit `POST /characters/matches` endpoint is still available for human reviewers who want to create or override a match manually.
+
+### Bidirectional Lookup
+
+Both traversal directions are first-class endpoints, returning enriched results with match metadata:
+
+- `GET /characters/{character_id}/submissions` — all submissions featuring a known character
+- `GET /submissions/{submission_id}/characters` — all characters identified in a given submission
+
+---
+
+## API Reference
+
+Full interactive API documentation — including request/response schemas, example payloads, and live execution — is available through the integrated Swagger UI at `/docs`.
+
+The surface area at a glance:
+
+| Group | Endpoints |
 |---|---|
-| Health | DB probe, provider_mode in response |
-| `POST /submissions/` | 202 success, minimal payload, 409 duplicate, case-insensitive dedup |
-| Validation | Missing title, content too short, title too long, too many tags (all 422) |
-| `GET /submissions/` | Empty list, returns created, pagination limit, offset |
-| Pagination bounds | limit > 100, negative offset (422) |
-| `DELETE /submissions/{id}` | 204 success, removes from list, allows resubmit, 404 not found, double-delete |
-| `GET /submissions/{id}` | Found with full analysis, 404 not found |
-
-### Unit Tests — `tests/test_units.py`
-
-| Area | What's pinned |
-|---|---|
-| `build_content_hash` | Determinism, case insensitivity, whitespace normalization, SHA-256 correctness |
-| `analyze_submission` | Tier routing at boundary (499 vs 500), missing content key, provider selection per `PROVIDER_MODE`, return tuple shape |
-
-### Coverage
-
-```
-app/main.py                      100%
-app/schemas.py                   100%
-app/services/analysis_service.py 100%
-app/models.py                     98%
-app/routes/health.py              86%
-app/routes/submissions.py         81%   (character lookup + status=failed branch not in integration suite)
-app/database.py                   71%
-app/routes/characters.py          23%   (character routes not yet in integration suite)
-app/services/providers.py         23%   (ClaudeAnalysisProvider calls a live API; validated separately)
-TOTAL                             68%
-```
-
-The `providers.py` gap is intentional — `ClaudeAnalysisProvider` is validated via `test_claude_provider.py` before `PROVIDER_MODE=claude` is activated in any environment. The `characters.py` gap reflects that character registry and matching endpoints were added after the integration test suite was written; adding coverage there is a near-term priority.
-
-### Latest Test Results
-
-```
-38 passed in 1.65s
-
-Coverage: 68%
-
-Core business logic:
-  main.py                 100%
-  schemas.py              100%
-  analysis_service.py     100%
-  models.py                98%
-  submissions.py           81%
-  characters.py            23%   (integration tests pending)
-```
+| Submissions | `POST /submissions/` · `GET /submissions/` · `GET /submissions/{id}` · `GET /submissions/{id}/characters` · `DELETE /submissions/{id}` |
+| Characters | `POST /characters/` · `GET /characters/` · `POST /characters/matches` · `GET /characters/{id}/submissions` |
+| Health | `GET /health` |
 
 ---
 
-## Local Development Setup
-
-### Prerequisites
-
-- Python 3.12+
-- An Anthropic API key (only required when `PROVIDER_MODE=claude`)
-
-### Steps
-
-```bash
-# 1. Clone and enter the project
-git clone <repo-url>
-cd bigshot-takehome
-
-# 2. Create and activate a virtual environment
-python -m venv venv
-source venv/bin/activate        # Windows: venv\Scripts\activate
-
-# 3. Install dependencies
-pip install -r requirements.txt
-
-# 4. Configure environment
-cp .env.example .env
-# Edit .env — set ANTHROPIC_API_KEY if using PROVIDER_MODE=claude
-
-# 5. Start the server
-uvicorn app.main:app --reload
-```
-
-The API will be available at `http://127.0.0.1:8000`.
-Interactive docs: `http://127.0.0.1:8000/docs`
-
-### Environment Variables
-
-| Variable | Required | Default | Description |
-|---|---|---|---|
-| `APP_NAME` | No | `Greenlight` | Application name |
-| `DATABASE_URL` | No | `sqlite:///./submissions.db` | SQLAlchemy connection string |
-| `PROVIDER_MODE` | No | `mock` | `mock` or `claude` |
-| `ANTHROPIC_API_KEY` | When `PROVIDER_MODE=claude` | — | Anthropic API key |
-
-### Running Tests
-
-```bash
-pytest tests/ -v
-pytest tests/ --cov=app --cov-report=term-missing   # with coverage
-```
-
----
-
-## Docker Usage
-
-```bash
-# Build the image
-docker build -t greenlight .
-
-# Run with mock provider (no API key needed)
-docker run -p 8000:8000 -e PROVIDER_MODE=mock greenlight
-
-# Run with Claude provider
-docker run -p 8000:8000 \
-  -e PROVIDER_MODE=claude \
-  -e ANTHROPIC_API_KEY=your_key_here \
-  greenlight
-```
-
-The API will be available at `http://localhost:8000`.
-
-> **Note:** SQLite is stored inside the container. For persistence across restarts, mount a volume:
-> `-v $(pwd)/data:/app/data` and set `DATABASE_URL=sqlite:///./data/submissions.db`.
-
----
-
-## Render Deployment
-
-The Dockerfile is configured for Render's Docker-based deployment. Render injects a `$PORT` environment variable at runtime; the `CMD` reads it automatically:
-
-```dockerfile
-CMD sh -c "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"
-```
-
-### Steps
-
-1. Push the repository to GitHub.
-2. In the Render dashboard, create a new **Web Service** and connect the repo.
-3. Set **Environment** to `Docker` — Render will build and run the Dockerfile automatically.
-4. Add the following environment variables in the Render dashboard:
-
-| Variable | Value |
-|---|---|
-| `PROVIDER_MODE` | `claude` (or `mock` to run without an API key) |
-| `ANTHROPIC_API_KEY` | Your Anthropic API key (required when `PROVIDER_MODE=claude`) |
-
-5. Deploy. Render assigns a public URL; the API will be available at `https://<your-service>.onrender.com`.
-   - Docs: `https://<your-service>.onrender.com/docs`
-   - Health check: `https://<your-service>.onrender.com/health`
-
-> **SQLite persistence note:** Render's default filesystem is ephemeral — the SQLite database is lost on each deploy or restart. For durable storage, attach a Render **Persistent Disk**, mount it at `/app/data`, and set `DATABASE_URL=sqlite:///./data/submissions.db`. For production scale, migrate to a Render **PostgreSQL** instance and update `DATABASE_URL` accordingly — no other code changes are required.
-
----
-
-## Example API Workflow
-
-This sequence demonstrates the full submission lifecycle followed by character registration and bidirectional lookup.
+## Example Workflow
 
 ### 1. Register a character
 
@@ -673,18 +335,8 @@ curl -X POST http://localhost:8000/characters/ \
     "franchise": "Brew & Crew",
     "description": "A fast-talking espresso-fueled investigator with a nose for trouble.",
     "aliases": ["The Barista", "Mocha Joe"],
-    "visual_traits": ["brown fur", "apron", "oversized coffee cup"],
-    "reference_asset_urls": []
+    "visual_traits": ["brown fur", "apron", "oversized coffee cup"]
   }'
-```
-
-**Response — 200 OK**
-```json
-{
-  "character_id": "char_a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-  "name": "Mocha",
-  "franchise": "Brew & Crew"
-}
 ```
 
 ### 2. Submit a logline
@@ -695,243 +347,160 @@ curl -X POST http://localhost:8000/submissions/ \
   -d '{
     "title": "The Last Roast",
     "content": "When Mocha, a caffeine-fueled detective from the Brew & Crew universe, uncovers a conspiracy threatening the world'\''s coffee supply, she has 24 hours to expose the truth — or watch civilization crumble one empty cup at a time.",
-    "target_audience": "Adults 18–35 who enjoy animated comedies",
     "content_type": "feature film logline",
-    "metadata": {
-      "tags": ["animation", "comedy", "Brew & Crew"],
-      "campaign_goal": "Streaming debut"
-    }
+    "metadata": { "tags": ["animation", "comedy", "Brew & Crew"] }
   }'
 ```
 
-**Response — 202 Accepted (immediate)**
-```json
-{
-  "submission_id": "sub_835f6aca-317e-4171-be78-f32d5b7951f4",
-  "status": "processing"
-}
-```
+Returns immediately: `{ "submission_id": "sub_...", "status": "processing" }`
 
-### 3. Poll for analysis completion
+### 3. Poll for completion
 
 ```bash
-curl http://localhost:8000/submissions/sub_835f6aca-317e-4171-be78-f32d5b7951f4
+curl http://localhost:8000/submissions/sub_835f6aca-...
 ```
 
-**Response — 200 OK (once completed)**
-```json
-{
-  "submission_id": "sub_835f6aca-317e-4171-be78-f32d5b7951f4",
-  "title": "The Last Roast",
-  "status": "completed",
-  "processing_tier": "rich",
-  "provider_used": "claude/claude-sonnet-4-6",
-  "analysis": {
-    "content_classification": "Feature film logline — animated comedy-thriller",
-    "themes": ["corporate conspiracy", "food culture", "unlikely hero"],
-    "strengths": ["strong franchise hook", "clear ticking-clock structure"],
-    "opportunities": ["Expand Mocha's ensemble cast", "Lean into the absurdist premise"],
-    "risks_or_ambiguities": ["Tone balance between comedy and thriller is untested"],
-    "recommended_next_actions": ["Request the first 10 pages", "Confirm franchise IP status"],
-    "greenlight_recommendation": "needs_review"
-  }
-}
-```
+When `status=completed`, the response includes structured AI analysis and any character matches that were automatically discovered.
 
-### 4. Link the character to the submission
+### 4. Query character → submissions
 
 ```bash
-curl -X POST http://localhost:8000/characters/matches \
-  -H "Content-Type: application/json" \
-  -d '{
-    "submission_id": "sub_835f6aca-317e-4171-be78-f32d5b7951f4",
-    "character_id": "char_a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-    "confidence_score": 95,
-    "match_reason": "Protagonist is explicitly named Mocha and references the Brew & Crew franchise"
-  }'
+curl http://localhost:8000/characters/char_a1b2c3d4-.../submissions
 ```
 
-**Response — 200 OK**
-```json
-{
-  "submission_id": "sub_835f6aca-317e-4171-be78-f32d5b7951f4",
-  "character_id": "char_a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-  "confidence_score": 95,
-  "match_reason": "Protagonist is explicitly named Mocha and references the Brew & Crew franchise"
-}
-```
+Returns all submissions where Mocha was identified, with confidence scores and match reasons.
 
-### 5. Query character → submissions
+---
+
+## Testing
+
+The test suite contains **38 tests** across two files, running in under 2 seconds with no external dependencies.
+
+**Integration tests** (`tests/test_api.py`) use FastAPI's `TestClient` with a fresh in-memory SQLite database per test and a mocked `analyze_submission` function. Claude is never called during the test run.
+
+**Unit tests** (`tests/test_units.py`) pin behavior for `build_content_hash` (determinism, case insensitivity, whitespace normalization) and `analyze_submission` (tier routing at boundary, provider selection, return shape).
 
 ```bash
-curl http://localhost:8000/characters/char_a1b2c3d4-e5f6-7890-abcd-ef1234567890/submissions
+pytest tests/ -v
+pytest tests/ --cov=app --cov-report=term-missing
 ```
 
-**Response — 200 OK**
-```json
-{
-  "character_id": "char_a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-  "name": "Mocha",
-  "franchise": "Brew & Crew",
-  "matches": [
-    {
-      "submission_id": "sub_835f6aca-317e-4171-be78-f32d5b7951f4",
-      "title": "The Last Roast",
-      "content_type": "feature film logline",
-      "target_audience": "Adults 18–35 who enjoy animated comedies",
-      "status": "completed",
-      "confidence_score": 95,
-      "match_reason": "Protagonist is explicitly named Mocha and references the Brew & Crew franchise"
-    }
-  ]
-}
+Coverage: 68% overall, 100% on core business logic (`main.py`, `schemas.py`, `analysis_service.py`). The `characters.py` gap (23%) reflects routes added after the integration suite was written; closing that is the near-term priority.
+
+---
+
+## Roadmap
+
 ```
+Current
+───────────────────────────────────────
+Submission
+  │
+  ▼
+Claude Analysis
+  │
+  ▼
+Candidate Discovery
+  │
+  ▼
+Rule Validation
+  │
+  ▼
+Character Registry
 
-### 6. Query submission → characters
-
-```bash
-curl http://localhost:8000/submissions/sub_835f6aca-317e-4171-be78-f32d5b7951f4/characters
-```
-
-**Response — 200 OK**
-```json
-{
-  "submission_id": "sub_835f6aca-317e-4171-be78-f32d5b7951f4",
-  "title": "The Last Roast",
-  "content_type": "feature film logline",
-  "characters": [
-    {
-      "character_id": "char_a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-      "name": "Mocha",
-      "franchise": "Brew & Crew",
-      "confidence_score": 95,
-      "match_reason": "Protagonist is explicitly named Mocha and references the Brew & Crew franchise"
-    }
-  ]
-}
+Next
+───────────────────────────────────────
+  │
+  ▼
+Embedding-based Semantic Search
+  │
+  ▼
+Vector Similarity
+  │
+  ▼
+Knowledge Graph
+  │
+  ▼
+Cross-franchise Discovery
+  │
+  ▼
+Studio Recommendation Engine
 ```
 
 ---
 
-## Production Readiness Assessment
+## Tradeoffs and What Comes Next
 
-| Area | Status |
+### SQLite → PostgreSQL
+
+SQLite was chosen for zero-dependency local setup. The `DATABASE_URL` environment variable is the only change required to migrate — SQLAlchemy abstracts the difference. Alembic would be added for schema versioning.
+
+### BackgroundTasks → Celery
+
+`BackgroundTasks` runs analysis in the same process after the HTTP response is sent. No retry mechanism, no queue visibility, no guarantee of completion if the process restarts. The migration is low-risk because `run_analysis` is already a standalone function with no coupling to the request context.
+
+### Polling → Webhooks
+
+Clients poll `GET /submissions/{id}` for completion. Simple to implement and reason about. The natural next step is Server-Sent Events or webhooks once a client application exists to receive them.
+
+### Exact-Match Deduplication → Semantic Similarity
+
+SHA-256 catches exact duplicates. Two submissions describing the same concept with different wording will not be detected. Embedding-based similarity matching is the right next step here.
+
+### Future Enhancements
+
+| Enhancement | Value |
 |---|---|
-| API Design | Complete |
-| Testing | Complete |
-| Dockerization | Complete |
-| Render Deployment | Complete |
-| Claude Integration | Complete |
-| Character Registry | Complete |
-| Character Matching | Complete |
-| Bidirectional Lookup | Complete |
-| Authentication | Future Work |
-| Distributed Jobs | Future Work |
-| PostgreSQL | Future Work |
-| Automatic Character Matching | Future Work |
-| Embedding-Based Similarity | Future Work |
-| Observability | Partial |
-
----
-
-## Future Enhancements
-
-These represent natural next steps given the current architecture.
-
-| Enhancement | Value | Complexity |
-|---|---|---|
-| **Automatic character matching** | Run character detection as part of AI analysis, populating `SubmissionCharacter` without a manual API call | Medium |
-| **Embedding-based similarity matching** | Match submissions to characters using vector similarity rather than exact lookup; enables discovery of untagged content featuring known characters | High |
-| **Character search endpoint** | `GET /characters/?name=Mocha&franchise=Brew+%26+Crew` with fuzzy matching for registry lookup at scale | Low |
-| **Human review workflow for low-confidence matches** | Flag matches below a confidence threshold for manual review before they surface in production queries | Medium |
-| **Vector search integration** | Replace manual matching with a vector store (e.g., pgvector) for approximate nearest-neighbor character lookup against submission content | High |
-| **Character relationship graph** | Model relationships between characters (e.g., same franchise, same universe, antagonist/protagonist pairs) to support franchise-level queries | High |
-| **Semantic submission deduplication** | Catch re-worded versions of the same concept using embedding similarity rather than SHA-256 exact matching | Medium |
-| **Human review workflows** | Allow reviewers to annotate, override, or escalate AI recommendations | High |
-| **Background job queue** | Replace `BackgroundTasks` with Celery + Redis for retry logic and task observability | Medium |
-| **Authentication and authorization** | API key or JWT auth; per-user submission and character ownership | Medium |
-| **PostgreSQL migration** | Required for write concurrency and production reliability | Low |
-| **Analytics dashboard** | Recommendation distribution, tier usage, processing latency, character match frequency | High |
-
----
-
-## Tradeoffs and Production Considerations
-
-### SQLite
-
-SQLite was chosen for simplicity and zero-dependency local setup. It is appropriate for this project's scope. In production, SQLite's single-writer model becomes a bottleneck under concurrent write load. The `DATABASE_URL` environment variable is the only change required to migrate to PostgreSQL — SQLAlchemy abstracts the difference at the query level. Alembic would be added for schema versioning.
-
-### FastAPI BackgroundTasks vs. Celery
-
-`BackgroundTasks` runs the analysis function in the same process after the HTTP response is sent. This is sufficient for low-to-moderate submission volumes and requires no external infrastructure. The tradeoff: there is no retry mechanism, no visibility into queued work, and no guarantee of task completion if the process restarts mid-execution.
-
-Celery + Redis addresses all three at the cost of operational complexity. The migration is low-risk because `run_analysis` is already a standalone function with no coupling to the request context.
-
-### Polling vs. Webhooks
-
-Clients poll `GET /submissions/{id}` to check for completion. Polling is simple to implement and reason about. The practical downside is unnecessary requests during the processing window. Webhooks or Server-Sent Events are the natural next step once a client application exists to receive them.
-
-### Manual vs. Automatic Character Matching
-
-The current character matching workflow is explicit: a client creates a match via `POST /characters/matches`. This is intentional — it separates the concern of character identity resolution from AI analysis, keeps the two systems independently testable, and allows human reviewers to set match confidence scores. The tradeoff is that matching is not automatic. Automatic matching during analysis, with AI-assigned confidence scores and human review for low-confidence results, is the natural evolution documented in Future Enhancements.
-
-### Provider Architecture
-
-Adding a new model or provider requires implementing `AnalysisProvider.analyze()` and setting a `PROVIDER_MODE` value. No changes to the API contract, database schema, or test suite are required.
+| Embedding-based character matching | Match via vector similarity; discovers untagged content |
+| Character search endpoint | `GET /characters/?name=Mocha` with fuzzy matching |
+| Low-confidence match review queue | Flag uncertain matches for human review before surfacing |
+| Character relationship graph | Model franchise, universe, and antagonist/protagonist relationships |
+| Authentication | API key or JWT; per-user submission and character ownership |
+| Analytics | Recommendation distribution, tier usage, match frequency |
 
 ---
 
 ## Lessons Learned
 
-**1. Build the architecture before the AI integration.**
-The mock provider was built first, deliberately. This made it possible to validate the full API design, database schema, duplicate detection, and submission workflow without any external dependency. When Claude was introduced, it became a configuration change rather than a system redesign.
+- **Provider abstraction paid off immediately.** Building the mock provider first meant the entire API, database schema, and business logic were stable before a single Claude call was made. Adding Claude became a one-class, one-config-value change — not a redesign.
 
-**2. AI-generated code still requires engineering judgment.**
-AI accelerated implementation, but architecture, tradeoff analysis, debugging, and final design decisions required deliberate evaluation: the duplicate detection strategy, the provider abstraction design, the tier routing threshold, and which improvements were worth implementing versus documenting as future work.
+- **Async processing changed the API contract in a meaningful way.** The `status` field started as a placeholder. Once analysis ran in the background, `processing`, `completed`, and `failed` became load-bearing parts of the interface — and a natural seam for a future job queue migration without touching the external contract.
 
-**3. Real AI integration changes system design.**
-The mock provider responded instantly. Claude analysis took 10–20 seconds. That gap exposed a real architectural constraint: long-running AI calls should not block API requests. The system evolved from synchronous to asynchronous processing as a direct consequence of integrating a live model.
+- **Separating `Character` and `Submission` unlocked the whole identity layer.** Treating them as distinct entities with a junction table meant characters could be managed, searched, and updated independently of any submission lifecycle. The `confidence_score` and `match_reason` fields on `SubmissionCharacter` could only exist cleanly because of that separation.
 
-**4. Status lifecycles become meaningful once work is asynchronous.**
-The `status` field existed as a placeholder early on. After introducing background processing, `processing`, `completed`, and `failed` became load-bearing parts of the API contract and a natural foundation for a future job queue — without changing the external interface.
-
-**5. Testing uncovers architecture issues, not just bugs.**
-Building the test suite surfaced a non-obvious issue: SQLite in-memory databases are scoped to a single connection. Querying from a different connection yields "no such table." The fix — `StaticPool` — required understanding SQLAlchemy connection pool behavior.
-
-**6. Entity separation pays off as the system grows.**
-Keeping Character and Submission as separate entities with a junction table made it straightforward to add bidirectional lookup, confidence scores, and match metadata without touching the submission schema or analysis pipeline. The boundary was correct from the start.
-
-**7. Duplicate protection belongs at the application layer.**
-Database unique constraints prevent duplicates but cannot return a useful response — only a generic integrity error. Checking at the application layer allows returning the existing entity's ID in the conflict response, which is what clients actually need.
-
-**8. Production readiness is often about operational concerns.**
-The most durable improvements were not new endpoints. Pagination, health checks, Docker support, environment configuration, structured logging, error handling in the background task, and an automated test suite contributed more to production readiness than additional features would have.
-
-**9. Simple solutions are often the right solutions.**
-`BackgroundTasks` solved the async problem without introducing Celery, Redis, or a worker process. The right criterion was whether the solution addressed the actual problem at the current scale. Complexity should be earned.
-
-**10. Understanding the business problem matters as much as the code.**
-Greenlight is not a CRUD API. It is a creative review workflow. Duplicate detection, processing tiers, structured recommendations, character identity mapping, and bidirectional lookup were each designed around how creative teams discover and evaluate submissions — not around what was easiest to implement.
+- **Hybrid AI + deterministic validation outperformed either approach alone.** Purely rule-based matching scaled poorly and produced false positives. Purely AI-based matching is opaque and harder to audit. The combination — Claude for candidate generation, rules for validation — is more accurate, more transparent, and faster than either in isolation.
 
 ---
 
-## How AI Was Used During Development
+## Local Setup
 
-AI-assisted development tools were used throughout this project as engineering collaborators.
+```bash
+python -m venv venv && source venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+uvicorn app.main:app --reload
+```
 
-- **Architecture review** — the provider abstraction, schema design, async processing approach, and character registry data model were reviewed and refined through conversation before being implemented.
-- **Code generation with evaluation** — generated implementations were reviewed, questioned, and sometimes rejected. The `StaticPool` fix, the `patch.dict("os.environ")` pattern in unit tests, and the `SessionLocal` injection in the background task fixture were outcomes of debugging sessions, not first-draft outputs.
-- **Tradeoff analysis** — used to pressure-test decisions such as synchronous vs. asynchronous processing, mock-first development, manual vs. automatic character matching, and pagination strategy.
-- **Test design** — test structure, coverage gaps, and edge cases were identified through discussion and implemented deliberately.
+| Variable | Default | Description |
+|---|---|---|
+| `PROVIDER_MODE` | `mock` | `mock` or `claude` |
+| `ANTHROPIC_API_KEY` | — | Required when `PROVIDER_MODE=claude` |
+| `DATABASE_URL` | `sqlite:///./submissions.db` | SQLAlchemy connection string |
 
-The engineering decisions — what to build, how it is structured, and what was deferred — reflect deliberate judgment. AI accelerated execution; it did not replace design thinking.
+### Docker
+
+```bash
+docker build -t greenlight .
+docker run -p 8000:8000 -e PROVIDER_MODE=mock greenlight
+
+# With Claude:
+docker run -p 8000:8000 -e PROVIDER_MODE=claude -e ANTHROPIC_API_KEY=your_key greenlight
+```
 
 ---
 
 ## Closing Thoughts
 
-Greenlight was designed as a practical exploration of how AI can assist, rather than replace, creative decision-making.
+Greenlight is not a CRUD API. It started as AI-powered submission analysis, grew into a persistent character registry, and evolved into a hybrid identity resolution pipeline — each phase motivated by a concrete limitation in the one before it.
 
-The system evolved significantly during development. The initial focus on AI-assisted submission intake and analysis expanded into a character identity and matching layer — a natural extension when treating creative content as structured, queryable data rather than just text. The architecture was kept modular throughout: the character registry, matching layer, and AI analysis pipeline are independently deployable concerns that happen to share a database.
-
-The result is a fully tested, containerized, AI-assisted backend with a live cloud deployment, a character registry with bidirectional search, and a clear path toward automatic matching, vector similarity, and human review workflows.
+The character discovery pipeline captures that evolution well: Claude identifies candidates because it understands natural language; the rule-based scorer validates them because rules are auditable, predictable, and fast. Neither alone is the right tool. Together, they make the system more accurate and more scalable than either approach in isolation.

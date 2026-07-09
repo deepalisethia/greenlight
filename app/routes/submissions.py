@@ -13,7 +13,7 @@ from app.schemas import (
     SubmissionResponse,
 )
 from app.services.analysis_service import analyze_submission
-from app.services.character_matching_service import RuleBasedCharacterMatcher
+from app.services.character_matching_service import ClaudeGuidedCharacterMatcher
 
 router = APIRouter(prefix="/submissions", tags=["submissions"])
 
@@ -56,7 +56,7 @@ def run_analysis(submission_id: str, submission_data: dict) -> None:
         )
 
         if submission:
-            matcher = RuleBasedCharacterMatcher()
+            matcher = ClaudeGuidedCharacterMatcher()
             matches = matcher.match_submission(db, submission)
 
             logger.info(

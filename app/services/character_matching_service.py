@@ -3,6 +3,7 @@ from abc import ABC, abstractmethod
 from sqlalchemy.orm import Session
 
 from app.models import Character, Submission, SubmissionCharacter
+from app.services.character_discovery_service import ClaudeCharacterDiscoveryService
 
 
 class CharacterMatcher(ABC):
@@ -12,11 +13,27 @@ class CharacterMatcher(ABC):
 
 
 class RuleBasedCharacterMatcher(CharacterMatcher):
-    def __init__(self, minimum_confidence: int = 70):
+    def __init__(
+        self,
+        minimum_confidence: int = 70,
+        candidate_names: list[str] | None = None
+    ):
         self.minimum_confidence = minimum_confidence
+        self.candidate_names = [
+            name.lower()
+            for name in candidate_names
+        ] if candidate_names else None
 
     def match_submission(self, db: Session, submission: Submission) -> list[dict]:
         characters = db.query(Character).all()
+
+        if self.candidate_names:
+            characters = [
+                character
+                for character in characters
+                if self._is_candidate_character(character)
+            ]
+
         matches = []
         searchable_text = self._build_searchable_text(submission)
 
@@ -62,6 +79,17 @@ class RuleBasedCharacterMatcher(CharacterMatcher):
 
         db.commit()
         return matches
+
+    def _is_candidate_character(self, character: Character) -> bool:
+        possible_names = [character.name.lower()]
+
+        for alias in character.aliases or []:
+            possible_names.append(alias.lower())
+
+        return any(
+            candidate_name in possible_names
+            for candidate_name in self.candidate_names
+        )
 
     def _build_searchable_text(self, submission: Submission) -> str:
         parts = [
@@ -115,3 +143,38 @@ class RuleBasedCharacterMatcher(CharacterMatcher):
             reasons.append(f"Franchise '{character.franchise}' appears in submission")
 
         return min(score, 100), reasons
+
+
+class ClaudeGuidedCharacterMatcher(CharacterMatcher):
+    def __init__(self, minimum_confidence: int = 70):
+        self.minimum_confidence = minimum_confidence
+        self.discovery_service = ClaudeCharacterDiscoveryService()
+
+    def match_submission(self, db: Session, submission: Submission) -> list[dict]:
+        submission_payload = {
+            "title": submission.title,
+            "content": submission.content,
+            "target_audience": submission.target_audience,
+            "content_type": submission.content_type,
+            "metadata": submission.metadata_json or {},
+        }
+
+        discovery_result = self.discovery_service.discover_candidates(
+            submission_payload
+        )
+
+        candidate_names = [
+            candidate["name"]
+            for candidate in discovery_result.get("candidates", [])
+            if candidate.get("confidence_score", 0) >= self.minimum_confidence
+        ]
+
+        if not candidate_names:
+            return []
+
+        matcher = RuleBasedCharacterMatcher(
+            minimum_confidence=self.minimum_confidence,
+            candidate_names=candidate_names,
+        )
+
+        return matcher.match_submission(db, submission)

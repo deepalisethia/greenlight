@@ -36,6 +36,8 @@ class Submission(Base):
 
     metadata_json = Column(JSON, nullable=True)
     analysis_json = Column(JSON, nullable=True)
+    embedding_json = Column(JSON, nullable=True)
+    embedding_model = Column(String(100), nullable=True)
 
     processing_tier = Column(String(50), nullable=True)
     provider_used = Column(String(100), nullable=True)
@@ -64,6 +66,8 @@ class Character(Base):
     aliases = Column(JSON, nullable=True)
     visual_traits = Column(JSON, nullable=True)
     reference_asset_urls = Column(JSON, nullable=True)
+    embedding_json = Column(JSON, nullable=True)
+    embedding_model = Column(String(100), nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
