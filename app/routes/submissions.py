@@ -14,6 +14,7 @@ from app.schemas import (
 )
 from app.services.analysis_service import analyze_submission
 from app.services.embedding_service import generate_embedding
+from app.services.similarity_service import find_similar_submissions
 from app.services.character_matching_service import ClaudeGuidedCharacterMatcher
 
 router = APIRouter(prefix="/submissions", tags=["submissions"])
@@ -252,6 +253,38 @@ def get_submission_characters(
         "content_type": submission.content_type,
         "characters": enriched_matches,
     }
+
+
+@router.get("/{submission_id}/similar")
+def get_similar_submissions(
+    submission_id: str,
+    db: Session = Depends(get_db),
+    limit: int = Query(default=5, ge=1, le=50),
+):
+    submission = (
+        db.query(Submission)
+        .filter(Submission.submission_id == submission_id)
+        .first()
+    )
+
+    if not submission:
+        raise HTTPException(status_code=404, detail="Submission not found")
+
+    if not submission.embedding_json:
+        raise HTTPException(status_code=400, detail="Submission has no embedding")
+
+    results = find_similar_submissions(db, submission.embedding_json, limit=limit + 1)
+
+    return [
+        {
+            "submission_id": r["submission"].submission_id,
+            "title": r["submission"].title,
+            "content_type": r["submission"].content_type,
+            "similarity_score": r["score"],
+        }
+        for r in results
+        if r["submission"].submission_id != submission_id
+    ][:limit]
 
 
 @router.get("/{submission_id}", response_model=SubmissionResponse)

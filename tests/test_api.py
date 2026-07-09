@@ -14,6 +14,20 @@ from unittest.mock import patch
 
 from app.database import Base, get_db
 from app.main import app
+from app.models import Submission as SubmissionModel
+
+# ── helpers ──────────────────────────────────────────────────────────────────
+
+def _make_test_engine_and_session():
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    Base.metadata.create_all(bind=engine)
+    return TestingSession
+
 
 # ── fixtures ─────────────────────────────────────────────────────────────────
 
@@ -31,13 +45,7 @@ MOCK_ANALYSIS = {
 
 @pytest.fixture()
 def client():
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    Base.metadata.create_all(bind=engine)
+    TestingSession = _make_test_engine_and_session()
 
     def override_get_db():
         db = TestingSession()
@@ -48,11 +56,32 @@ def client():
 
     app.dependency_overrides[get_db] = override_get_db
 
-    # run_analysis opens its own SessionLocal — redirect it to the test engine
     with patch("app.routes.submissions.SessionLocal", TestingSession), \
          patch("app.routes.submissions.analyze_submission",
                return_value=(MOCK_ANALYSIS, "fast", "mock_provider")):
         yield TestClient(app)
+
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def client_and_db():
+    """Yields (TestClient, TestingSession) for tests that need direct DB access."""
+    TestingSession = _make_test_engine_and_session()
+
+    def override_get_db():
+        db = TestingSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    with patch("app.routes.submissions.SessionLocal", TestingSession), \
+         patch("app.routes.submissions.analyze_submission",
+               return_value=(MOCK_ANALYSIS, "fast", "mock_provider")):
+        yield TestClient(app), TestingSession
 
     app.dependency_overrides.clear()
 
@@ -266,3 +295,82 @@ def test_get_submission_by_id(client):
 def test_get_submission_not_found_returns_404(client):
     r = client.get("/submissions/00000000-0000-0000-0000-000000000000")
     assert r.status_code == 404
+
+
+# ── GET /submissions/{id}/similar ─────────────────────────────────────────────
+
+def _create_submissions(client, count):
+    ids = []
+    for i in range(count):
+        p = {**VALID_PAYLOAD, "title": f"Film {i}", "content": VALID_PAYLOAD["content"] + f" variation {i}"}
+        ids.append(client.post("/submissions/", json=p).json()["submission_id"])
+    return ids
+
+
+def test_similar_submissions_success(client):
+    ids = _create_submissions(client, 3)
+    r = client.get(f"/submissions/{ids[0]}/similar")
+    assert r.status_code == 200
+    results = r.json()
+    assert isinstance(results, list)
+    assert all(item["submission_id"] != ids[0] for item in results)
+    for item in results:
+        assert "submission_id" in item
+        assert "title" in item
+        assert "content_type" in item
+        assert "similarity_score" in item
+
+
+def test_similar_submissions_excludes_self(client):
+    ids = _create_submissions(client, 3)
+    r = client.get(f"/submissions/{ids[0]}/similar")
+    assert r.status_code == 200
+    assert all(item["submission_id"] != ids[0] for item in r.json())
+
+
+def test_similar_submissions_sorted_descending(client):
+    ids = _create_submissions(client, 4)
+    r = client.get(f"/submissions/{ids[0]}/similar")
+    assert r.status_code == 200
+    scores = [item["similarity_score"] for item in r.json()]
+    assert scores == sorted(scores, reverse=True)
+
+
+def test_similar_submissions_not_found(client):
+    r = client.get("/submissions/nonexistent_id/similar")
+    assert r.status_code == 404
+
+
+def test_similar_submissions_no_embedding(client_and_db):
+    test_client, TestingSession = client_and_db
+    db = TestingSession()
+    try:
+        sub = SubmissionModel(
+            title="No Embedding",
+            content="This submission has no embedding.",
+            content_hash="aabbcc" + "0" * 58,
+            status="completed",
+        )
+        db.add(sub)
+        db.commit()
+        db.refresh(sub)
+        sid = sub.submission_id
+    finally:
+        db.close()
+
+    r = test_client.get(f"/submissions/{sid}/similar")
+    assert r.status_code == 400
+
+
+def test_similar_submissions_limit(client):
+    ids = _create_submissions(client, 6)
+    r = client.get(f"/submissions/{ids[0]}/similar?limit=2")
+    assert r.status_code == 200
+    assert len(r.json()) <= 2
+
+
+def test_similar_submissions_limit_default_is_five(client):
+    ids = _create_submissions(client, 8)
+    r = client.get(f"/submissions/{ids[0]}/similar")
+    assert r.status_code == 200
+    assert len(r.json()) <= 5
