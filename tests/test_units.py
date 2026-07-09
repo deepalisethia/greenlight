@@ -1,14 +1,54 @@
 """
-Unit tests for build_content_hash and analyze_submission.
+Unit tests for build_content_hash, analyze_submission, and cosine_similarity.
 No DB, no HTTP, no real Claude calls.
 """
 import hashlib
+import math
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from app.routes.submissions import build_content_hash
 from app.services.analysis_service import analyze_submission
+from app.services.similarity_service import cosine_similarity
+
+# ── cosine_similarity ─────────────────────────────────────────────────────────
+
+def test_identical_vectors_return_one():
+    v = [1.0, 2.0, 3.0]
+    assert cosine_similarity(v, v) == pytest.approx(1.0)
+
+
+def test_opposite_vectors_return_minus_one():
+    assert cosine_similarity([1.0, 0.0], [-1.0, 0.0]) == pytest.approx(-1.0)
+
+
+def test_orthogonal_vectors_return_zero():
+    assert cosine_similarity([1.0, 0.0], [0.0, 1.0]) == pytest.approx(0.0)
+
+
+def test_zero_vector_returns_zero():
+    assert cosine_similarity([0.0, 0.0], [1.0, 2.0]) == 0.0
+    assert cosine_similarity([1.0, 2.0], [0.0, 0.0]) == 0.0
+
+
+def test_known_value():
+    a = [1.0, 1.0]
+    b = [1.0, 0.0]
+    expected = 1.0 / math.sqrt(2)
+    assert cosine_similarity(a, b) == pytest.approx(expected)
+
+
+def test_mismatched_lengths_raise():
+    with pytest.raises(ValueError):
+        cosine_similarity([1.0, 2.0], [1.0])
+
+
+def test_result_is_symmetric():
+    a = [0.5, 0.3, 0.8]
+    b = [0.1, 0.9, 0.4]
+    assert cosine_similarity(a, b) == pytest.approx(cosine_similarity(b, a))
+
 
 # ── build_content_hash ────────────────────────────────────────────────────────
 
