@@ -4,6 +4,9 @@ from sqlalchemy.orm import Session
 from app.database import SessionLocal
 from app.models import Character, Submission, SubmissionCharacter
 from app.schemas import CharacterCreate, CharacterMatchCreate
+from app.services.character_service import (
+    list_characters as list_characters_service,
+)
 
 router = APIRouter(prefix="/characters", tags=["Characters"])
 
@@ -15,7 +18,7 @@ def create_character(character: CharacterCreate):
     try:
         existing_character = db.query(Character).filter(
             Character.name == character.name,
-            Character.franchise == character.franchise
+            Character.franchise == character.franchise,
         ).first()
 
         if existing_character:
@@ -25,8 +28,8 @@ def create_character(character: CharacterCreate):
                     "message": "Character already exists",
                     "character_id": existing_character.character_id,
                     "name": existing_character.name,
-                    "franchise": existing_character.franchise
-                }
+                    "franchise": existing_character.franchise,
+                },
             )
 
         db_character = Character(
@@ -38,7 +41,7 @@ def create_character(character: CharacterCreate):
             reference_asset_urls=[
                 str(url)
                 for url in character.reference_asset_urls
-            ]
+            ],
         )
 
         db.add(db_character)
@@ -48,7 +51,7 @@ def create_character(character: CharacterCreate):
         return {
             "character_id": db_character.character_id,
             "name": db_character.name,
-            "franchise": db_character.franchise
+            "franchise": db_character.franchise,
         }
 
     finally:
@@ -60,15 +63,15 @@ def list_characters():
     db: Session = SessionLocal()
 
     try:
-        characters = db.query(Character).all()
+        characters = list_characters_service(db)
 
         return [
             {
-                "character_id": c.character_id,
-                "name": c.name,
-                "franchise": c.franchise
+                "character_id": character.character_id,
+                "name": character.name,
+                "franchise": character.franchise,
             }
-            for c in characters
+            for character in characters
         ]
 
     finally:
@@ -87,7 +90,7 @@ def create_character_match(match: CharacterMatchCreate):
         if not submission:
             raise HTTPException(
                 status_code=404,
-                detail="Submission not found"
+                detail="Submission not found",
             )
 
         character = db.query(Character).filter(
@@ -97,12 +100,12 @@ def create_character_match(match: CharacterMatchCreate):
         if not character:
             raise HTTPException(
                 status_code=404,
-                detail="Character not found"
+                detail="Character not found",
             )
 
         existing_match = db.query(SubmissionCharacter).filter(
             SubmissionCharacter.submission_id == match.submission_id,
-            SubmissionCharacter.character_id == match.character_id
+            SubmissionCharacter.character_id == match.character_id,
         ).first()
 
         if existing_match:
@@ -111,15 +114,15 @@ def create_character_match(match: CharacterMatchCreate):
                 detail={
                     "message": "Character match already exists",
                     "submission_id": existing_match.submission_id,
-                    "character_id": existing_match.character_id
-                }
+                    "character_id": existing_match.character_id,
+                },
             )
 
         db_match = SubmissionCharacter(
             submission_id=match.submission_id,
             character_id=match.character_id,
             confidence_score=match.confidence_score,
-            match_reason=match.match_reason
+            match_reason=match.match_reason,
         )
 
         db.add(db_match)
@@ -130,7 +133,7 @@ def create_character_match(match: CharacterMatchCreate):
             "submission_id": db_match.submission_id,
             "character_id": db_match.character_id,
             "confidence_score": db_match.confidence_score,
-            "match_reason": db_match.match_reason
+            "match_reason": db_match.match_reason,
         }
 
     finally:
@@ -149,7 +152,7 @@ def get_character_submissions(character_id: str):
         if not character:
             raise HTTPException(
                 status_code=404,
-                detail="Character not found"
+                detail="Character not found",
             )
 
         matches = db.query(SubmissionCharacter).filter(
@@ -172,7 +175,7 @@ def get_character_submissions(character_id: str):
                         "target_audience": submission.target_audience,
                         "status": submission.status,
                         "confidence_score": match.confidence_score,
-                        "match_reason": match.match_reason
+                        "match_reason": match.match_reason,
                     }
                 )
 
@@ -180,7 +183,7 @@ def get_character_submissions(character_id: str):
             "character_id": character.character_id,
             "name": character.name,
             "franchise": character.franchise,
-            "matches": enriched_matches
+            "matches": enriched_matches,
         }
 
     finally:
