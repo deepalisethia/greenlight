@@ -432,3 +432,17 @@ def test_list_characters_returns_created_character(client):
     assert len(characters) == 1
     assert characters[0]["name"] == VALID_CHARACTER["name"]
     assert characters[0]["franchise"] == VALID_CHARACTER["franchise"]
+
+
+def test_create_duplicate_character_returns_409(client):
+    client.post("/characters/", json=VALID_CHARACTER)
+
+    response = client.post("/characters/", json=VALID_CHARACTER)
+
+    assert response.status_code == 409
+
+    detail = response.json()["detail"]
+
+    assert detail["message"] == "Character already exists"
+    assert detail["name"] == VALID_CHARACTER["name"]
+    assert detail["franchise"] == VALID_CHARACTER["franchise"]
