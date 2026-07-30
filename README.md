@@ -21,17 +21,18 @@
 11. [Submission Lifecycle](#submission-lifecycle)
 12. [Duplicate Detection Strategy](#duplicate-detection-strategy)
 13. [Processing Tiers](#processing-tiers)
-14. [Testing Strategy](#testing-strategy)
-15. [Local Development Setup](#local-development-setup)
-16. [Docker Usage](#docker-usage)
-17. [Render Deployment](#render-deployment)
-18. [Example API Workflow](#example-api-workflow)
-19. [Production Readiness Assessment](#production-readiness-assessment)
-20. [Future Enhancements](#future-enhancements)
-21. [Tradeoffs and Production Considerations](#tradeoffs-and-production-considerations)
-22. [Lessons Learned](#lessons-learned)
-23. [How AI Was Used During Development](#how-ai-was-used-during-development)
-24. [Closing Thoughts](#closing-thoughts)
+14. [MCP Integration](#mcp-integration)
+15. [Testing Strategy](#testing-strategy)
+16. [Local Development Setup](#local-development-setup)
+17. [Docker Usage](#docker-usage)
+18. [Render Deployment](#render-deployment)
+19. [Example API Workflow](#example-api-workflow)
+20. [Production Readiness Assessment](#production-readiness-assessment)
+21. [Future Enhancements](#future-enhancements)
+22. [Tradeoffs and Production Considerations](#tradeoffs-and-production-considerations)
+23. [Lessons Learned](#lessons-learned)
+24. [How AI Was Used During Development](#how-ai-was-used-during-development)
+25. [Closing Thoughts](#closing-thoughts)
 
 ---
 
@@ -159,21 +160,26 @@ Character Registry
 
 ```
 app/
-├── main.py                  # App factory, router registration
-├── models.py                # SQLAlchemy ORM models (Submission, Character, SubmissionCharacter)
-├── schemas.py               # Pydantic request/response schemas
-├── database.py              # Engine, session factory, get_db dependency
+├── main.py                     # App factory, router registration
+├── mcp_server.py                # MCP server entry point (see MCP Integration)
+├── models.py                   # SQLAlchemy ORM models (Submission, Character, SubmissionCharacter)
+├── schemas.py                  # Pydantic request/response schemas
+├── database.py                 # Engine, session factory, get_db dependency
 ├── routes/
-│   ├── health.py            # GET /health
-│   ├── submissions.py       # Submission endpoints + character lookup
-│   └── characters.py        # Character registry + matching endpoints
+│   ├── health.py               # GET /health
+│   ├── submissions.py          # Submission endpoints + character lookup
+│   └── characters.py           # Character registry + matching endpoints
 └── services/
-    ├── analysis_service.py  # Tier routing, provider selection
-    └── providers.py         # AnalysisProvider ABC, ClaudeAnalysisProvider, MockAnalysisProvider
+    ├── analysis_service.py      # Tier routing, provider selection
+    ├── providers.py             # AnalysisProvider ABC, ClaudeAnalysisProvider, MockAnalysisProvider
+    └── submission_service.py    # Shared submission lookup, reused by REST routes and the MCP server
+
+scripts/
+└── run_mcp_server.sh           # Launches the MCP server with the correct project path
 
 tests/
-├── test_api.py              # Integration tests (all endpoints, in-memory DB)
-└── test_units.py            # Unit tests (build_content_hash, analyze_submission)
+├── test_api.py                 # Integration tests (all endpoints, in-memory DB)
+└── test_units.py               # Unit tests (build_content_hash, analyze_submission)
 ```
 
 **Design principle:** each layer owns exactly one concern.
@@ -495,6 +501,104 @@ Content length determines the processing tier, which in turn determines which Cl
 | `rich` | content ≥ 500 chars | `claude-sonnet-4-6` | Higher reasoning quality, longer context |
 
 The 500-character threshold routes loglines and short pitches through Haiku, and full excerpts, treatments, and detailed briefs through Sonnet. This threshold is a single constant and can be tuned without any structural changes.
+
+---
+
+## MCP Integration
+
+Greenlight exposes a Model Context Protocol (MCP) server alongside the REST API. MCP lets AI assistants and agentic tools (Claude Desktop, Claude Code, and other MCP clients) query Greenlight submission data directly through a structured tool call, instead of the client having to construct and parse raw HTTP requests. This makes Greenlight submission data usable inside an agent's reasoning loop — e.g., an assistant can pull a submission's analysis into a conversation on request — without exposing a REST client or API key handling to the model.
+
+MCP was added so Greenlight's existing business capabilities can be reached through an AI-native interface, not just REST, without standing up a second, parallel implementation to do it. The MCP server calls into the same service layer as the REST API rather than duplicating business logic against the database directly. This keeps the two interfaces from drifting apart over time and reflects a broader architectural pattern worth demonstrating: new client types — REST, MCP, and potentially others later — are additive integration points on top of one source of truth, not separate systems that each need their own data-access logic.
+
+### Available Tool
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `get_submission` | `submission_id: str` | `submission_id`, `title`, `content`, `target_audience`, `content_type`, `metadata`, `analysis`, `processing_tier`, `provider_used`, `status`, `created_at` |
+
+This mirrors the data returned by `GET /submissions/{submission_id}` — the MCP tool is a read-only lookup, not a separate data model.
+
+### Architecture
+
+The REST route and the MCP tool do not duplicate database access. Both call the same function in the service layer:
+
+```
+┌──────────────────────────┐        ┌───────────────────────────┐
+│   REST API                │        │   MCP Server               │
+│   GET /submissions/{id}   │        │   tool: get_submission      │
+│   (app/routes/            │        │   (app/mcp_server.py)       │
+│    submissions.py)        │        │                             │
+└─────────────┬─────────────┘        └──────────────┬──────────────┘
+              │                                     │
+              └───────────────────┬─────────────────┘
+                                  ▼
+              app/services/submission_service.py
+                       get_submission_by_id()
+                                  │
+                                  ▼
+                     SQLAlchemy Session → SQLite
+```
+
+### Setup
+
+The MCP Python SDK (`mcp[cli]`) is already listed in `requirements.txt`, so no separate install step is needed beyond the existing [Local Development Setup](#local-development-setup):
+
+```bash
+pip install -r requirements.txt
+```
+
+### Running the MCP Server
+
+Two equivalent ways to start it, depending on context:
+
+```bash
+# Using the MCP CLI dev runner (useful with mcp dev / inspector tooling)
+PYTHONPATH=. mcp run app/mcp_server.py:mcp
+```
+
+```bash
+# Using the project's launch script (sets PYTHONPATH and runs via the venv)
+./scripts/run_mcp_server.sh
+```
+
+The server communicates over stdio, so it's designed to be launched by an MCP client (or the Inspector CLI below) rather than accessed directly over HTTP.
+
+### Listing Available Tools (MCP Inspector CLI)
+
+```bash
+npx -y @modelcontextprotocol/inspector --cli \
+  /absolute/path/to/greenlight/scripts/run_mcp_server.sh \
+  --method tools/list
+```
+
+### Calling `get_submission`
+
+```bash
+npx -y @modelcontextprotocol/inspector --cli \
+  /absolute/path/to/greenlight/scripts/run_mcp_server.sh \
+  --method tools/call \
+  --tool-name get_submission \
+  --tool-arg submission_id=<submission_id>
+```
+
+> **Note:** `<submission_id>` must already exist in the database — create one first via `POST /submissions/` (see [Example API Workflow](#example-api-workflow)) and use the `sub_<uuid>` value returned in the response. Calling the tool with an unknown ID raises an error rather than returning an empty result.
+
+### Why the Shared Service Layer Matters
+
+`get_submission_by_id()` in `app/services/submission_service.py` is the single place that knows how to fetch a submission from the database. Both `app/routes/submissions.py` and `app/mcp_server.py` call into it rather than each running their own query. This means:
+
+- Submission lookup was extracted out of the route layer and into `submission_service.py` specifically so both the REST API and the MCP server could reuse the exact same implementation, rather than each maintaining its own query against the database.
+- Submission lookup behavior (and any future change to it — soft deletes, access control, caching) only needs to be implemented once.
+- The REST API and the MCP tool can never drift out of sync on what "fetching a submission" means.
+
+This was verified end to end using the MCP Inspector CLI (`tools/list` and `tools/call`), and the existing test suite (38 tests) passes unchanged, since no REST behavior or service logic was modified.
+
+### Current Limitations
+
+- Only one tool is exposed today, `get_submission`, and it is read-only — there are no MCP tools yet for creating, listing, deleting, or triggering analysis on submissions.
+- The server runs over stdio for local/agent-launched use; it is not deployed as a networked service alongside the REST API.
+- There is no authentication on the MCP server itself — it inherits whatever trust boundary the launching client provides.
+- MCP tool behavior has been verified manually via the MCP Inspector CLI; there is no automated test coverage for `app/mcp_server.py` yet.
 
 ---
 
